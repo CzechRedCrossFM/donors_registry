@@ -2,9 +2,11 @@ import re
 from datetime import datetime, timedelta
 from io import BytesIO
 from math import ceil
+from types import SimpleNamespace
 
 import pytest
 from flask import url_for
+from flask_weasyprint import HTML
 from openpyxl import load_workbook
 from sqlalchemy import and_
 
@@ -142,6 +144,96 @@ class TestDetail:
 
 
 class TestAwardDocument:
+    @pytest.mark.parametrize("medal_slug", ["br", "kr3"])
+    def test_award_document_groups_match_spreadsheet(
+        self, user, testapp, monkeypatch, medal_slug
+    ):
+        centers = DonationCenter.query.order_by(DonationCenter.slug.desc()).all()
+        # Surname order deliberately interleaves centers, including manual-only donors.
+        memberships = [[], [0], [1], [0, 1], [0], []]
+        donors = []
+        for index, membership in enumerate(memberships):
+            counts = {
+                f"donation_count_{dc.slug}": 10 if i in membership else 0
+                for i, dc in enumerate(centers)
+            }
+            donors.append(
+                SimpleNamespace(
+                    first_name="Jan",
+                    last_name=f"Donor{index}",
+                    rodne_cislo=f"800101000{index}",
+                    address="Ulice 1",
+                    city="Město",
+                    postal_code="73801",
+                    kod_pojistovny="111",
+                    note=None,
+                    donation_count_manual=20 if not membership else 0,
+                    **counts,
+                )
+            )
+        monkeypatch.setattr(
+            "registry.donor.views.get_eligible_donors_for_medal", lambda medal: donors
+        )
+        login(user, testapp)
+        spreadsheet = testapp.get(
+            url_for("donor.award_prep_download_table", medal_slug=medal_slug)
+        )
+        workbook = load_workbook(BytesIO(spreadsheet.body))
+        expected_groups = {
+            "roztridit": ["Donor0", "Donor3", "Donor5"],
+            centers[0].title: ["Donor1", "Donor4"],
+            centers[1].title: ["Donor2"],
+        }
+        assert workbook.sheetnames == ["roztridit", *(dc.title for dc in centers)]
+        for sheet in workbook:
+            assert [row[1] for row in sheet.iter_rows(min_row=2, values_only=True)] == (
+                expected_groups.get(sheet.title, [])
+            )
+
+        letters = testapp.get(
+            url_for(
+                "donor.render_award_documents_for_award_prep", medal_slug=medal_slug
+            )
+        )
+        pages = letters.html.select(".page")
+        expected_pages = []
+        for title, names in expected_groups.items():
+            expected_pages.append((title, True))
+            expected_pages.extend((name, False) for name in names)
+        assert len(pages) == len(expected_pages)
+        for page, (text, is_divider) in zip(pages, expected_pages):
+            assert text in page.get_text()
+            assert ("group-divider" in page["class"]) == is_divider
+
+        document = HTML(string=letters.text).render()
+        page_texts = [
+            " ".join(
+                box.text for box in page._page_box.descendants() if hasattr(box, "text")
+            )
+            for page in document.pages
+        ]
+        # Font metrics may push a letter's footer onto a second page.
+        content_pages = [
+            text
+            for text in page_texts
+            if any(expected in text for expected, _ in expected_pages)
+        ]
+        assert len(content_pages) == len(expected_pages)
+        for text, (expected, is_divider) in zip(content_pages, expected_pages):
+            assert expected in text
+            if is_divider:
+                assert text == expected
+
+    def test_empty_award_documents_have_no_dividers(self, user, testapp, monkeypatch):
+        monkeypatch.setattr(
+            "registry.donor.views.get_eligible_donors_for_medal", lambda medal: []
+        )
+        login(user, testapp)
+        letters = testapp.get(
+            url_for("donor.render_award_documents_for_award_prep", medal_slug="br")
+        )
+        assert not letters.html.select(".page")
+
     @pytest.mark.parametrize("rodne_cislo", ("391105000", "9701037137", "151008110"))
     def test_award_doc_for_man(self, user, testapp, rodne_cislo):
         overview = db.session.get(DonorsOverview, rodne_cislo)

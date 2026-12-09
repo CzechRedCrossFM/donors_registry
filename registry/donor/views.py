@@ -53,6 +53,21 @@ from .models import (
 blueprint = Blueprint("donor", __name__, static_folder="../static")
 
 
+def group_donors_for_award_prep(donors):
+    donation_centers = DonationCenter.query.order_by(DonationCenter.slug.desc()).all()
+    groups = {"roztridit": []}
+    groups.update({dc.title: [] for dc in donation_centers})
+    for donor in donors:
+        centers = [
+            dc.title
+            for dc in donation_centers
+            if getattr(donor, f"donation_count_{dc.slug}") > 0
+        ]
+        group = centers[0] if len(centers) == 1 else "roztridit"
+        groups[group].append(donor)
+    return groups
+
+
 def get_eligible_donors_for_medal(medal):
     """Get eligible donors for a medal, respecting snapshots.
 
@@ -358,7 +373,7 @@ def render_award_documents_for_award_prep(medal_slug):
 
     return render_template(
         "donor/award_document.html",
-        donors=donors,
+        donor_groups=group_donors_for_award_prep(donors).items(),
         medal=medal,
         awarded_at=awarded_at,
         stamps=get_list_of_images("stamps"),
@@ -539,9 +554,10 @@ def award_prep_download_table(medal_slug):
     wb = Workbook()
     ws = wb.active
     ws.title = "roztridit"
-    donation_centers = DonationCenter.query.order_by(DonationCenter.slug.desc()).all()
-    for dc in donation_centers:
-        wb.create_sheet(dc.title)
+    donor_groups = group_donors_for_award_prep(donors)
+    for title in donor_groups:
+        if title != ws.title:
+            wb.create_sheet(title)
 
     for sheetname in wb.sheetnames:
         wb[sheetname].append(
@@ -558,16 +574,14 @@ def award_prep_download_table(medal_slug):
             ]
         )
 
-    for donor in donors:
-        emails = donor.note.get_emails_from_note() if donor.note else ""
-        row = donor_as_row(donor)
-        dcs = row.pop()
-        row.append(", ".join(emails))
-        row.append(", ".join(dcs))
-        if len(dcs) == 1:
-            wb[dcs[0]].append(row)
-        else:
-            wb["roztridit"].append(row)
+    for title, group_donors in donor_groups.items():
+        for donor in group_donors:
+            emails = donor.note.get_emails_from_note() if donor.note else ""
+            row = donor_as_row(donor)
+            dcs = row.pop()
+            row.append(", ".join(emails))
+            row.append(", ".join(dcs))
+            wb[title].append(row)
 
     for sheetname in wb.sheetnames:
         column_letters = tuple(
