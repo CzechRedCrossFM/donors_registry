@@ -8,7 +8,13 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/award_document.css') }}">
 </head>
 <body>
-    {% for donor in donors %}
+    {% for center, group_donors in donor_groups|default([(none, donors)]) %}
+    {% if center and group_donors %}
+    <div class="page group-divider">
+        <h1>{{ center }}</h1>
+    </div>
+    {% endif %}
+    {% for donor in group_donors %}
     <div class="page">
         <header>
             <img src="{{ url_for('static', filename='cesky-cerveny-kriz.min.svg') }}" alt="Logo ČK" id="logoCK">
@@ -63,6 +69,7 @@
             </aside>
         </footer>
     </div>
+    {% endfor %}
     {% endfor %}
 
 </body>

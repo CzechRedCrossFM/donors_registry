@@ -100,10 +100,14 @@ main p {
     margin: 0;
 }
 
+.group-divider {
+    padding-top: 120mm;
+}
+
 @media print {
     html, body {
         width: 210mm;
-        height: 297mm;
+        height: auto;
     }
     .page {
         margin: 0;
