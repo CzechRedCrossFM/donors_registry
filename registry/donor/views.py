@@ -77,11 +77,9 @@ def get_eligible_donors_for_medal(medal):
     """
     if medal.use_snapshot():
         current_year = datetime.now().year
-        eligible_rodne_cisla = AwardEligibilitySnapshot.get_eligible_rodne_cisla(
-            medal.id, current_year
-        )
+        snapshot = AwardEligibilitySnapshot.summary(medal.id, current_year)
 
-        if eligible_rodne_cisla is None:
+        if snapshot is None:
             # No snapshot exists
             flash(
                 f"Pro {medal.title} nebyl dosud vytvořen snapshot pro rok {current_year}. "
@@ -90,7 +88,7 @@ def get_eligible_donors_for_medal(medal):
             )
             return None
 
-        if not eligible_rodne_cisla:
+        if not snapshot.donor_count:
             # Snapshot exists but is empty
             return []
 
@@ -465,11 +463,9 @@ def award_prep(medal_slug):
     snapshot_info = None
     if medal.use_snapshot():
         current_year = datetime.now().year
-        eligible_rodne_cisla = AwardEligibilitySnapshot.get_eligible_rodne_cisla(
-            medal.id, current_year
-        )
+        snapshot = AwardEligibilitySnapshot.summary(medal.id, current_year)
 
-        if eligible_rodne_cisla is None:
+        if snapshot is None:
             # No snapshot exists - show live data and button to create snapshot
             donors = DonorsOverview.query.filter(
                 and_(
@@ -481,7 +477,7 @@ def award_prep(medal_slug):
             snapshot_info = {"exists": False, "year": current_year}
         else:
             # Snapshot exists - use it
-            if eligible_rodne_cisla:
+            if snapshot.donor_count:
                 donors = DonorsOverview.query.filter(
                     and_(
                         DonorsOverview.rodne_cislo.in_(
@@ -498,19 +494,11 @@ def award_prep(medal_slug):
                 # Snapshot exists but is empty
                 donors = []
 
-            # Get snapshot creation timestamp
-            first_snapshot = (
-                AwardEligibilitySnapshot.query.filter_by(
-                    medal_id=medal.id, year=current_year
-                )
-                .order_by(AwardEligibilitySnapshot.created_at)
-                .first()
-            )
             snapshot_info = {
                 "exists": True,
                 "year": current_year,
-                "created_at": first_snapshot.created_at if first_snapshot else None,
-                "count": len(eligible_rodne_cisla),
+                "created_at": snapshot.created_at,
+                "count": snapshot.donor_count,
             }
     else:
         # Use current donation counts for bronze, silver, and gold
@@ -628,7 +616,7 @@ def create_snapshot(medal_slug):
     current_year = datetime.now().year
 
     # Check if snapshot already exists for this year
-    existing = AwardEligibilitySnapshot.get_eligible_rodne_cisla(medal.id, current_year)
+    existing = AwardEligibilitySnapshot.summary(medal.id, current_year)
     if existing is not None:
         flash(
             f"Snapshot pro {medal.title} ({current_year}) již existuje.",

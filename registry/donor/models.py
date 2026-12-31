@@ -134,12 +134,9 @@ class AwardEligibilitySnapshot(db.Model):
         """
         from datetime import datetime
 
-        # Check if snapshot already exists for this medal/year
-        existing = cls.query.filter_by(medal_id=medal.id, year=year).first()
-        if existing:
-            # Snapshot already created, return count (excluding marker)
-            all_entries = cls.query.filter_by(medal_id=medal.id, year=year).all()
-            return len([e for e in all_entries if e.rodne_cislo != "__EMPTY__"])
+        existing = cls.summary(medal.id, year)
+        if existing is not None:
+            return existing.donor_count
 
         # Cutoff date is now (when snapshot is created)
         cutoff_datetime = datetime.now()
@@ -181,23 +178,18 @@ class AwardEligibilitySnapshot(db.Model):
         return len(eligible_rodne_cisla)
 
     @classmethod
-    def get_eligible_rodne_cisla(cls, medal_id, year):
-        """Get list of eligible rodne_cislo for a medal and year.
-
-        Returns:
-            List of rodne_cislo strings, or None if snapshot doesn't exist
-        """
-        # Check if snapshot was ever created (even if empty)
-        snapshot_exists = (
-            cls.query.filter_by(medal_id=medal_id, year=year).first() is not None
-        )
-
-        if not snapshot_exists:
-            return None
-
-        # Return all eligible rodne_cisla (excluding marker for empty snapshots)
-        snapshots = cls.query.filter_by(medal_id=medal_id, year=year).all()
-        return [s.rodne_cislo for s in snapshots if s.rodne_cislo != "__EMPTY__"]
+    def summary(cls, medal_id, year):
+        """Return None for a missing snapshot and count zero for the empty marker."""
+        return db.session.execute(
+            select(
+                func.min(cls.created_at).label("created_at"),
+                func.count(func.nullif(cls.rodne_cislo, "__EMPTY__")).label(
+                    "donor_count"
+                ),
+            )
+            .where(cls.medal_id == medal_id, cls.year == year)
+            .group_by(cls.medal_id)
+        ).one_or_none()
 
 
 class DonorsOverview(db.Model):
