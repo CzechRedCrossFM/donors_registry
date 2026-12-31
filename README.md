@@ -84,3 +84,11 @@ FLASK_DEBUG=false python -m tools.import_legacy_sqlite /secure/path/to/cutover.s
 The tool validates every table and refuses to discard unknown tables or columns.
 It is excluded from production images. Existing legacy data must be migrated before
 starting this version; this application cannot open the old database directly.
+
+## Web container readiness
+
+Set `ASSET_CONTAINER_URL` to the private artwork container for web deployments.
+The entrypoint downloads `stamps/*.png` and `signatures/*.png` using the runtime
+identity. Configure the liveness probe at `/healthz` and readiness at `/readyz`.
+Readiness requires the current Alembic revision, the expected medal and donation
+center slugs, and nonempty artwork files in both directories.

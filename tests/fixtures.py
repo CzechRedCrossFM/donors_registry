@@ -4,6 +4,7 @@
 import logging
 import os
 from itertools import cycle
+from pathlib import Path
 from random import sample, shuffle
 from tempfile import NamedTemporaryFile
 from unittest.mock import MagicMock, patch
@@ -153,10 +154,15 @@ def new_rc_if_ignored(rodne_cislo):
 
 
 @fixture(scope="session", autouse=True)
-def empty_stamp_png():
+def artwork_png():
     with NamedTemporaryFile(
         dir="registry/static/stamps", suffix=".png"
-    ), NamedTemporaryFile(dir="registry/static/signatures", suffix=".png"):
+    ) as stamp, NamedTemporaryFile(
+        dir="registry/static/signatures", suffix=".png"
+    ) as signature:
+        for image in (stamp, signature):
+            image.write(Path("registry/static/favicon-16x16.png").read_bytes())
+            image.flush()
         yield
 
 

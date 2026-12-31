@@ -3,11 +3,13 @@
 import logging
 import posixpath
 import sys
+from pathlib import Path
 from random import choice
 
+from alembic.script import ScriptDirectory
 from flask import Flask, abort, flash, redirect, request, url_for
 from flask_login import current_user
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -20,7 +22,13 @@ from registry.extensions import (
     login_manager,
     migrate,
 )
-from registry.utils import capitalize, format_postal_code, template_globals
+from registry.list.seed import REFERENCE_DATA
+from registry.utils import (
+    capitalize,
+    format_postal_code,
+    get_list_of_images,
+    template_globals,
+)
 
 
 def create_app(config_object="registry.settings"):
@@ -52,13 +60,26 @@ def create_app(config_object="registry.settings"):
     def health():
         return "ok", 200
 
+    head = ScriptDirectory(Path(app.root_path).parent / "migrations").get_current_head()
+
     @app.get("/readyz")
     def ready():
         try:
             with db.engine.connect() as connection:
-                connection.execute(text("SELECT 1 FROM alembic_version"))
+                revisions = connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all()
+                if revisions != [head]:
+                    return "not ready", 503
+                for name, rows in REFERENCE_DATA.items():
+                    slugs = connection.scalars(select(db.metadata.tables[name].c.slug))
+                    if set(slugs) != {row["slug"] for row in rows}:
+                        return "not ready", 503
         except SQLAlchemyError:
             return "not ready", 503
+        for folder in ("stamps", "signatures"):
+            if not get_list_of_images(folder):
+                return "not ready", 503
         return "ok", 200
 
     @app.errorhandler(404)

@@ -62,3 +62,34 @@ def test_application_rejects_sqlite():
         bcrypt.generate_password_hash("settings-check").split(b"$")[2]
         == previous_rounds
     )
+
+
+def test_readiness_requires_current_schema_and_reference_lists(app, db):
+    client = app.test_client()
+    with db.engine.begin() as conn:
+        revision = conn.exec_driver_sql(
+            "SELECT version_num FROM alembic_version"
+        ).scalar()
+        conn.exec_driver_sql("DELETE FROM alembic_version")
+    try:
+        assert client.get("/readyz").status_code == 503
+        with db.engine.begin() as conn:
+            conn.exec_driver_sql("INSERT INTO alembic_version VALUES ('old')")
+        assert client.get("/readyz").status_code == 503
+    finally:
+        with db.engine.begin() as conn:
+            conn.exec_driver_sql("DELETE FROM alembic_version")
+            conn.exec_driver_sql("INSERT INTO alembic_version VALUES (?)", (revision,))
+    with db.engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE medals SET slug='unknown' WHERE slug='br'")
+    assert client.get("/readyz").status_code == 503
+
+
+def test_readiness_requires_both_artwork_folders(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "static_folder", str(tmp_path))
+    (tmp_path / "stamps").mkdir()
+    (tmp_path / "stamps/test.png").write_bytes(b"test")
+    assert app.test_client().get("/readyz").status_code == 503
+    (tmp_path / "signatures").mkdir()
+    (tmp_path / "signatures/test.png").touch()
+    assert app.test_client().get("/readyz").status_code == 503

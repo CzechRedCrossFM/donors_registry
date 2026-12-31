@@ -83,6 +83,11 @@ jobs:
           done
           curl -fsS http://localhost:8000/healthz
           docker exec donors-check flask db upgrade
+          docker exec donors-check flask init-reference-data
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:8000/readyz)" = 503
+          for folder in stamps signatures; do
+            docker exec donors-check cp registry/static/favicon-16x16.png "registry/static/$folder/test.png"
+          done
           curl -fsS http://localhost:8000/readyz
           curl -fsS http://localhost:8000/ > /dev/null
       - name: Container logs

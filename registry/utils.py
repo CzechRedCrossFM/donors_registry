@@ -1,15 +1,12 @@
 """Helper utilities and decorators."""
 
 import datetime
-import os
 import re
 import smtplib
-from contextlib import contextmanager
 from email.message import EmailMessage
-from glob import glob
 from pathlib import Path
 
-from flask import flash, url_for
+from flask import current_app, flash, url_for
 from markupsafe import Markup
 from wtforms.validators import DataRequired as OriginalDataRequired
 from wtforms.validators import ValidationError
@@ -68,24 +65,13 @@ def template_globals():
     return dict(all_medals=all_medals)
 
 
-@contextmanager
-def cd(newdir):
-    prevdir = os.getcwd()
-    os.chdir(os.path.expanduser(newdir))
-    try:
-        yield
-    finally:
-        os.chdir(prevdir)
-
-
 def get_list_of_images(folder):
-    """Returns list of all *.png files from given folder."""
-    result = []
-    with cd(Path(__file__).parent / "static"):
-        for f in glob(f"{folder}/*.png"):
-            result.append(url_for("static", filename=f))
-
-    return result
+    """Return URLs of nonempty artwork files available to the templates."""
+    return [
+        url_for("static", filename=f"{folder}/{image.name}")
+        for image in (Path(current_app.static_folder) / folder).glob("*.png")
+        if image.is_file() and image.stat().st_size
+    ]
 
 
 class NumericValidator:
