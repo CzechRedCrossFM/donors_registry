@@ -94,17 +94,19 @@ def test_local_sql_auth_keeps_password_login(monkeypatch):
 def test_bootstrap_refuses_permissions_for_a_different_identity(
     monkeypatch, matching_identity
 ):
-    principal = UUID("12345678-1234-1234-1234-123456789abc")
-    monkeypatch.setattr("sys.argv", ["bootstrap_sql", str(principal)])
+    client_id = UUID("12345678-1234-1234-1234-123456789abc")
+    monkeypatch.setattr("sys.argv", ["bootstrap_sql", str(client_id)])
     with patch("registry.app.create_app"), patch("registry.extensions.db") as database:
         connection = (
             database.engine.connect.return_value.execution_options.return_value.__enter__.return_value
         )
         connection.exec_driver_sql.return_value.scalar.return_value = (
-            principal.bytes_le if matching_identity else b"other-identity"
+            client_id.bytes_le if matching_identity else b"other-identity"
         )
         if matching_identity:
             runpy.run_module("registry.bootstrap_sql", run_name="__main__")
+            create_user = connection.exec_driver_sql.call_args_list[1].args[0]
+            assert f"WITH SID = 0x{client_id.bytes_le.hex()}, TYPE = E" in create_user
             assert connection.exec_driver_sql.call_args.args[0].startswith(
                 "GRANT SELECT, INSERT, UPDATE, DELETE"
             )

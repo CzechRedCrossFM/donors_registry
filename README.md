@@ -48,6 +48,20 @@ are mocked; database queries, migrations and backup/restore use real SQL Server.
 Run lint checks with `tox -e lint`. To enable checks before commits, install the
 extra dependencies and run `pre-commit install`.
 
+## Azure SQL bootstrap
+
+Before migrations or cutover, set `DATABASE_URL` to the target database without
+SQL credentials and `SQL_ACCESS_TOKEN` to the Entra SQL administrator's token.
+Set `AZURE_CLIENT_ID` to the runtime managed identity's **client ID**. Its
+principal (object) ID is a different UUID and will prevent runtime login.
+
+```bash
+python -m registry.bootstrap_sql "$AZURE_CLIENT_ID"
+```
+
+Keep the administrator token out of the web container. After migration, verify
+that the app connects using the same `AZURE_CLIENT_ID` with `SQL_ACCESS_TOKEN` unset.
+
 ## Backups
 
 `flask backup-database` writes a consistent, verified `.jsonl.gz` data archive to
