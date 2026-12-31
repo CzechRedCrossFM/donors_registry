@@ -9,11 +9,33 @@ import sqlite3
 from pathlib import Path
 
 import click
-from sqlalchemy import select
+from sqlalchemy import Integer, LargeBinary, Unicode, select
 
 from registry.app import create_app
 from registry.extensions import db
 from registry.transfer import decode_row, digest, require_empty
+
+
+def validate_legacy_row(table, row):
+    values = decode_row(table, list(row))
+    for column in table.columns:
+        value = values[column.name]
+        if value is None:
+            continue
+        kind = column.type
+        if isinstance(kind, Unicode) and kind.length:
+            valid = len(value.encode("utf-16-le")) // 2 <= kind.length
+        elif isinstance(kind, LargeBinary) and kind.length:
+            valid = len(value) <= kind.length
+        elif isinstance(kind, Integer):
+            valid = isinstance(value, int) and -2147483648 <= value <= 2147483647
+        else:
+            continue
+        if not valid:
+            raise click.ClickException(
+                f"Legacy value exceeds SQL Server limits for {table.name}.{column.name}."
+            )
+    return values
 
 
 def import_snapshot(path):
@@ -52,7 +74,8 @@ def import_snapshot(path):
                 cursor = source.execute(sql)
                 while rows := cursor.fetchmany(batch_size):
                     destination.execute(
-                        table.insert(), [decode_row(table, list(row)) for row in rows]
+                        table.insert(),
+                        [validate_legacy_row(table, row) for row in rows],
                     )
                 original = digest(
                     list(decode_row(table, list(row)).values())

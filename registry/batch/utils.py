@@ -50,7 +50,7 @@ def repair_line_part_by_part(line):
     rodne_cislo, rest = get_part_of_line(line)
     if not rodne_cislo:
         errors.append("chybí rodné číslo")
-    elif not rodne_cislo.isnumeric():
+    elif not rodne_cislo.isascii() or not rodne_cislo.isdigit():
         errors.append("rodné číslo není číselné")
     elif len(rodne_cislo) > 10:
         errors.append("rodné číslo je příliš dlouhé")
@@ -74,24 +74,31 @@ def repair_line_part_by_part(line):
         errors.append("chybí město")
 
     postal_code, rest = get_part_of_line(rest)
+    postal_code = postal_code.replace(" ", "")
     if not postal_code:
         postal_code = "00000"
         errors.append("chybí PSČ, nahrazeno nulami")
+    elif not re.fullmatch(r"[0-9]{5}", postal_code):
+        errors.append("PSČ musí obsahovat 5 číslic")
 
     kod_pojistovny, rest = get_part_of_line(rest)
     if not kod_pojistovny:
         kod_pojistovny = "000"
         errors.append("chybí pojišťovna, nahrazena nulami")
+    elif not re.fullmatch(r"[0-9]{3}", kod_pojistovny):
+        errors.append("kód pojišťovny musí obsahovat 3 číslice")
 
     donation_count, rest = get_part_of_line(rest)
-    if not donation_count.isnumeric():
-        if m := re.match(r"(^\d+)\+(\d+)$", donation_count):
+    if not re.fullmatch(r"[0-9]+", donation_count):
+        if m := re.fullmatch(r"([0-9]{1,10})\+([0-9]{1,10})", donation_count):
             d1, d2 = m.groups()
             s = int(d1) + int(d2)
             errors.append(f"vstup {donation_count} sečten = {s}")
             donation_count = str(s)
         else:
             errors.append("nevalidní počet odběrů")
+    elif len(donation_count) > 10 or int(donation_count) > 2147483647:
+        errors.append("příliš vysoký počet odběrů")
 
     repaired_line = ";".join(
         [
@@ -130,7 +137,7 @@ def validate_import_data(text_input):
         if errors or not is_line_valid(line):
             invalid_lines.append((repaired_line, errors))
         else:
-            valid_lines.append(line)
+            valid_lines.append(repaired_line)
 
     return valid_lines, invalid_lines
 

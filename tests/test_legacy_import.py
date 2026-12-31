@@ -81,3 +81,23 @@ def test_legacy_value_mismatch_rolls_back_import(db, tmp_path, monkeypatch):
     with pytest.raises(ClickException, match="Verification failed"):
         import_snapshot(snapshot)
     assert_empty(db)
+
+
+@pytest.mark.parametrize(
+    "column, value",
+    [
+        ("postal_code", "123 45"),
+        ("kod_pojistovny", "1111"),
+        ("donation_count", 2147483648),
+    ],
+)
+def test_legacy_import_rejects_oversized_values(db, tmp_path, column, value):
+    snapshot = tmp_path / "legacy.sqlite"
+    legacy_snapshot(db, snapshot)
+    with sqlite3.connect(snapshot) as connection:
+        connection.execute(f"UPDATE records SET {column} = ?", (value,))
+    clear_database(db)
+    with pytest.raises(ClickException, match=f"records[.]{column}") as error:
+        import_snapshot(snapshot)
+    assert str(value) not in str(error.value)
+    assert_empty(db)

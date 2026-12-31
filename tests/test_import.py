@@ -652,3 +652,26 @@ class TestImport:
         # Verify the batch is associated with Třinec (donation_center_id=3)
         latest_batch = Batch.query.order_by(Batch.id.desc()).first()
         assert latest_batch.donation_center_id == 3
+
+
+def test_sql_server_import_limits():
+    from registry.batch.utils import validate_import_data
+
+    prefix = "1234567890;Jan;Novák;Ulice;Město;"
+    valid, invalid = validate_import_data(prefix + "012 34;011;2147483647")
+    assert valid == [prefix + "01234;011;2147483647"]
+    assert not invalid
+    for fields in (
+        "1234;111;1",
+        "123456;111;1",
+        "1234A;111;1",
+        "1234５;111;1",
+        "12345;11;1",
+        "12345;11A;1",
+        "12345;11１;1",
+        "12345;1111;1",
+        "12345;111;2147483648",
+    ):
+        valid, invalid = validate_import_data(prefix + fields)
+        assert not valid
+        assert invalid[0][1]

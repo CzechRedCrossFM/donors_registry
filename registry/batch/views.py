@@ -100,7 +100,7 @@ def import_data_post():
             imported_at=datetime.now(),
         )
         db.session.add(batch)
-        db.session.commit()
+        db.session.flush()
 
         for line in import_form.valid_lines_content:
             record = Record.from_list([batch.id] + line.split(";"))
