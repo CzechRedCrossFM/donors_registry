@@ -686,3 +686,15 @@ class TestAwardPrepExport:
                     break
                 last_name = workbook[sheetname][f"B{x}"].value
                 assert last_name in page
+
+
+@pytest.mark.parametrize("folder", ["stamps", "signatures"])
+def test_artwork_requires_login(app, user, testapp, folder):
+    from registry.utils import get_list_of_images
+
+    path = get_list_of_images(folder)[0]
+    with app.app_context():
+        testapp.get(path, status=403)
+        testapp.get("/users" + path, status=403)
+    login(user, testapp)
+    testapp.get(path, status=200)

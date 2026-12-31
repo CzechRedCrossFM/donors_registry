@@ -1,10 +1,12 @@
 """The app module, containing the app factory function."""
 
 import logging
+import posixpath
 import sys
 from random import choice
 
-from flask import Flask, flash, redirect, url_for
+from flask import Flask, abort, flash, redirect, request, url_for
+from flask_login import current_user
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
@@ -34,6 +36,17 @@ def create_app(config_object="registry.settings"):
     register_blueprints(app)
     register_commands(app)
     configure_logger(app)
+
+    @app.before_request
+    def protect_artwork():
+        # Both Flask and the blueprints serve the same static directory.
+        if request.endpoint and request.endpoint.split(".")[-1] == "static":
+            filename = posixpath.normpath(request.view_args["filename"])
+            if (
+                filename.startswith(("stamps/", "signatures/"))
+                and not current_user.is_authenticated
+            ):
+                abort(403)
 
     @app.get("/healthz")
     def health():
