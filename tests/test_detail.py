@@ -282,6 +282,7 @@ class TestAwardDocument:
 
     @pytest.mark.parametrize("rodne_cislo", sample_of_rc(5))
     def test_award_doc_dates(self, user, testapp, db, rodne_cislo):
+        rodne_cislo = new_rc_if_ignored(rodne_cislo)
         today = datetime.now().strftime("%-d. %-m. %Y")
         login(user, testapp)
 
@@ -329,6 +330,7 @@ class TestAwardDocument:
     def test_award_doc_today(self, user, testapp, db, rodne_cislo):
         """Test that if today is set in request arguments,
         document always content today's date"""
+        rodne_cislo = new_rc_if_ignored(rodne_cislo)
         today = datetime.now().strftime("%-d. %-m. %Y")
         login(user, testapp)
         medals = Medals.query.all()
