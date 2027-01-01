@@ -201,8 +201,8 @@ class TestImport:
         assert Record.query.count() == existing_records + new_records
         assert Batch.query.count() == existing_batches + 1
 
-        db.session.get(DonorsOverview, "205225299").donation_count_total == 70
-        db.session.get(DonorsOverview, "1860231599").donation_count_total == 6
+        assert db.session.get(DonorsOverview, "205225299").donation_count_total == 70
+        assert db.session.get(DonorsOverview, "1860231599").donation_count_total == 6
 
     def test_zero_donations(self, user, testapp):
         # three lines in the input file end with zero and should
