@@ -2,7 +2,6 @@
 """Defines fixtures available to all tests."""
 
 import logging
-import os
 from itertools import cycle
 from pathlib import Path
 from random import sample, shuffle
@@ -10,6 +9,7 @@ from tempfile import NamedTemporaryFile
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+from environs import Env
 from flask_migrate import upgrade
 from pytest import fixture
 from sqlalchemy import create_engine, select
@@ -39,7 +39,9 @@ TEST_RECORDS = 1000  # Number of test imports to use in test database
 @fixture(scope="session")
 def app():
     """Create and destroy only this run's random database on a disposable server."""
-    url = make_url(os.environ["DONORS_TEST_SERVER_URL"])
+    env = Env()
+    env.read_env(Path(__file__).resolve().parents[1] / ".env", recurse=False)
+    url = make_url(env.str("DONORS_TEST_SERVER_URL"))
     if url.drivername != "mssql+pyodbc" or url.database != "master":
         raise ValueError(
             "DONORS_TEST_SERVER_URL must target a disposable MSSQL master database"

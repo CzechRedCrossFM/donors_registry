@@ -43,12 +43,15 @@ managed identity instead of these development passwords.
 ## Tests
 
 Run `docker compose exec web python -m pytest -q tests/` in the running stack.
-For host tests, start the local database, load the test URL from `.env` and run:
+Host tests require Python 3.13, tox, ODBC Driver 18 and the Czech UTF-8 locale
+(`cs_CZ.utf8`) for sorting tests. Tox uses `DONORS_TEST_SERVER_URL` from the
+project's `.env` unless the shell already exports it. Use `127.0.0.1:1433/master`
+in that URL. The hostname `db` only works inside Compose. Clear any stale shell
+override first.
 
 ```bash
-set -a
-. ./.env
-set +a
+unset DONORS_TEST_SERVER_URL
+docker compose up -d --wait db
 tox -e py313
 ```
 
