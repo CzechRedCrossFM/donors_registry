@@ -94,18 +94,121 @@ The backup must be paired with this application's migration history and artwork.
 
 ## Importing the previous database
 
-SQLite is not an application, development, test-database or backup backend. The
-separate `tools/import_legacy_sqlite.py` tool accepts a frozen, read-only snapshot
-from the previous release solely for the one-time cutover. It requires source
-revision `72e643ad5b8c` and an empty, migrated MSSQL target:
+Use a fresh SQL Server database for each rehearsal and for cutover. The importer
+requires the current schema with **empty application tables**. Skip
+`flask init-reference-data`, `flask create-user` and `flask install-test-data`.
+The normal Compose web command seeds reference lists automatically. Keep it
+pointed at `donors`.
+
+### Prepare the SQLite snapshot
+
+On the legacy host, use the [SQLite CLI](https://www.sqlite.org/cli.html) to
+create a consistent copy in a new, protected location outside the repository.
 
 ```bash
-FLASK_DEBUG=false python -m tools.import_legacy_sqlite /secure/path/to/cutover.sqlite
+umask 077
+sqlite3 -readonly /path/to/legacy.sqlite ".backup '/secure/cutover.sqlite'"
+sqlite3 -readonly /secure/cutover.sqlite 'SELECT version_num FROM alembic_version;'
 ```
 
-The tool validates every table and refuses to discard unknown tables or columns.
-It is excluded from production images. Existing legacy data must be migrated before
-starting this version; this application cannot open the old database directly.
+The revision must be `72e643ad5b8c`. If it is older, upgrade a copy using the
+legacy application's migrations and check again. Keep the original unchanged.
+Use a sanitized copy for routine development. A full snapshot includes donor
+identifiers, contact details, notes and password hashes. Only use it on an
+authorized, isolated machine with protected storage and private credentials.
+Remember that the local SQL volume retains the imported data.
+
+### Rehearse locally
+
+These Bash commands assume the local `.env` described above, the Python
+environment from `tox -e py313` and the Compose development image. Run them
+from the repository root in a fresh shell. The new database is on the same
+local SQL Server as `donors`. Creation fails if the name is already in use.
+
+```bash
+set -e
+source .tox/py313/bin/activate
+source .env
+unset AZURE_CLIENT_ID SQL_ACCESS_TOKEN
+export FLASK_DEBUG=false SMTP_SERVER=127.0.0.1 SMTP_PORT=1
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+export DATABASE_URL="mssql+pyodbc://sa:${MSSQL_SA_PASSWORD}@127.0.0.1:1433/donors_rehearsal?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
+
+docker compose up -d --wait db
+docker compose exec -T db sh -c '
+  export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"
+  /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "CREATE DATABASE donors_rehearsal COLLATE Czech_100_CI_AS_SC_UTF8" &&
+  /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "ALTER DATABASE donors_rehearsal SET ALLOW_SNAPSHOT_ISOLATION ON"
+'
+flask db upgrade
+python -m tools.import_legacy_sqlite /secure/cutover.sqlite
+```
+
+Wait for successful completion. The importer reads SQLite in read-only mode,
+checks integrity, revision, tables, columns and field sizes, then verifies
+row counts and checksums inside a single destination transaction. Any failure
+rolls back the imported rows. Fix the issue and retry against the empty target.
+
+Start a separate web process from the same shell. This overrides the seeding
+command and uses the development image's placeholder artwork. The snapshot
+stays on the host. SMTP points at an unused local port.
+
+```bash
+DATABASE_URL="${DATABASE_URL/@127.0.0.1:/@db:}" \
+docker compose run --rm --no-deps -p 127.0.0.1:8001:8000 \
+  -e DATABASE_URL -e SECRET_KEY -e FLASK_DEBUG -e SMTP_SERVER -e SMTP_PORT \
+  web gunicorn --bind 0.0.0.0:8000 app:app
+```
+
+Open [the rehearsal](http://127.0.0.1:8001) and sign in with an imported
+account. Compare totals, notes, awards and eligibility snapshots with the
+source. After recording the baseline, run `flask refresh-overview` in the
+same host environment and compare again. Stop the process with Ctrl+C.
+To resume later, reuse the environment setup and web command only. Remove
+the rehearsal database and snapshot when no longer needed. Avoid
+`docker compose down -v`, which also deletes the ordinary development database.
+
+### First Azure cutover
+
+1. Rehearse against a separate Azure SQL database first. Provision the final
+   empty database with the same collation as development. Keep the new web
+   app and jobs stopped. Confirm SQL connectivity from a trusted migration host.
+2. Use the exact release checkout on that host with Python 3.13, ODBC Driver
+   18 and `requirements/azure.txt`. The production image excludes the import
+   tool. Supply the required app settings, including a private `SECRET_KEY`
+   and SMTP settings. Sign in to the correct Azure tenant and subscription
+   with an Entra SQL administrator account.
+3. Stop writes in the legacy app, make a **new final snapshot** as above,
+   verify its revision and transfer it securely to the migration host.
+   Never promote the database used for manual testing.
+4. In a separate shell, replace the example values below. Check the target
+   server and database before running the commands.
+
+```bash
+set -e
+export FLASK_DEBUG=false
+export DATABASE_URL='mssql+pyodbc://SERVER.database.windows.net:1433/DATABASE?driver=ODBC+Driver+18+for+SQL+Server&Encrypt=yes&TrustServerCertificate=no'
+export AZURE_CLIENT_ID='RUNTIME-MANAGED-IDENTITY-CLIENT-ID'
+SQL_ACCESS_TOKEN=$(az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv)
+export SQL_ACCESS_TOKEN
+python -m registry.bootstrap_sql "$AZURE_CLIENT_ID"
+flask db upgrade
+python -m tools.import_legacy_sqlite /secure/cutover.sqlite
+unset SQL_ACCESS_TOKEN
+```
+
+5. Check every verification result. Start the new release with its managed
+   identity, private artwork container and **no administrator token**. Check
+   `/readyz`, login, totals, awards and document rendering before opening
+   traffic. Verify backups and rehearse a restore into a separate database.
+6. Retain the frozen SQLite database for rollback. Before new writes, traffic
+   can return to the old release. After new writes, reconcile them before
+   switching back to avoid losing updates.
+
+For subsequent Azure releases, back up the existing Azure SQL database and
+apply the release's `flask db upgrade` once with a migration identity. Deploy
+the compatible web release and check readiness. The SQLite import is a one-time
+operation. `flask restore-database` accepts this application's MSSQL archives.
 
 ## Web container readiness
 
