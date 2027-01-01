@@ -16,6 +16,7 @@ from registry.donor.models import (
     Record,
 )
 from registry.extensions import db
+from registry.list.models import DonationCenter, Medals
 from registry.user.models import User
 
 
@@ -41,8 +42,6 @@ assert app.test_client().get("/healthz").status_code == 200
         subprocess.run([sys.executable, "-c", script], check=True)
 
     def test_initialize_reference_lists_is_idempotent(self, app):
-        from registry.list.models import DonationCenter, Medals
-
         before = (DonationCenter.query.count(), Medals.query.count())
         result = app.test_cli_runner().invoke(args=["init-reference-data"])
         assert result.exit_code == 0, result.output

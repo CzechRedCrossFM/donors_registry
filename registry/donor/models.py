@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 
 from sqlalchemy import case, func, select
 
@@ -7,6 +8,7 @@ from registry.extensions import db
 from registry.list.models import DonationCenter, Medals
 from registry.utils import (
     EMAIL_RE,
+    PHONE_RE,
     capitalize,
     format_postal_code,
     split_degrees,
@@ -132,8 +134,6 @@ class AwardEligibilitySnapshot(db.Model):
         Returns:
             Number of eligible donors found
         """
-        from datetime import datetime
-
         existing = cls.summary(medal.id, year)
         if existing is not None:
             return existing.donor_count
@@ -458,8 +458,6 @@ class Note(db.Model):
 
     def get_phones_from_note(self):
         """Extract all phone numbers from note."""
-        from registry.utils import PHONE_RE
-
         return re.findall(PHONE_RE, self.note)
 
     def get_all_contacts(self):

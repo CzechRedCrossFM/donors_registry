@@ -7,6 +7,7 @@ from registry.extensions import db
 from registry.list.models import DonationCenter
 from registry.utils import (
     NumericValidator,
+    database_id,
     date_of_birth_from_rc,
     donor_as_row,
     is_valid_rc,
@@ -343,6 +344,4 @@ class TestUnit:
     ],
 )
 def test_database_id_boundary(value, expected):
-    from registry.utils import database_id
-
     assert database_id(value) == expected

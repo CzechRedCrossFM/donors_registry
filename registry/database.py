@@ -1,6 +1,9 @@
 """Database differences that cannot be expressed using portable SQLAlchemy SQL."""
 
-from sqlalchemy import collate
+import os
+import struct
+
+from sqlalchemy import collate, event
 from sqlalchemy.dialects.mssql import DATETIME2
 
 # DATETIME2 preserves microseconds when importing existing donation history.
@@ -13,11 +16,6 @@ def czech_order(column):
 
 def configure_sql_auth(engine):
     """Get fresh Azure tokens for new connections; local SQL uses password authentication."""
-    import os
-    import struct
-
-    from sqlalchemy import event
-
     admin_token = os.environ.get("SQL_ACCESS_TOKEN")
     client_id = os.environ.get("AZURE_CLIENT_ID")
     if not admin_token and not client_id:

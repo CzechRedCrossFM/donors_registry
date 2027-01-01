@@ -15,7 +15,7 @@ from registry.batch.utils import (
     process_contact_import_line,
     validate_contact_import_data,
 )
-from registry.donor.models import Note
+from registry.donor.models import ContactImportLog, Note
 from registry.extensions import db
 from registry.utils import EMAIL_RE, PHONE_RE, RC_RE, is_valid_rc
 
@@ -836,8 +836,6 @@ class TestContactImportAuditLog:
 
     def test_audit_log_created_with_correct_statistics(self, user, testapp, db):
         """Test that audit log is created with correct statistics after import."""
-        from registry.donor.models import ContactImportLog
-
         login(user, testapp)
 
         rc1, rc2, rc3 = sample_of_rc(3)
@@ -911,8 +909,6 @@ class TestContactImportAuditLog:
 
     def test_audit_log_with_filename_from_file_upload(self, user, testapp, tmp_path):
         """Test that filename is recorded when file is uploaded."""
-        from registry.donor.models import ContactImportLog
-
         login(user, testapp)
 
         rc1, rc2, rc3 = sample_of_rc(3)
@@ -953,8 +949,6 @@ class TestContactImportAuditLog:
     @pytest.mark.parametrize("rc", sample_of_rc(2))
     def test_audit_log_with_duplicate_contacts_skipped(self, user, testapp, rc, db):
         """Test that skipped duplicates are not counted in statistics."""
-        from registry.donor.models import ContactImportLog
-
         login(user, testapp)
 
         rc = new_rc_if_ignored(rc)
@@ -987,8 +981,6 @@ class TestContactImportAuditLog:
     @pytest.mark.parametrize("rc", sample_of_rc(2))
     def test_audit_log_view_displays_input_data_in_modal(self, user, testapp, rc):
         """Test that input data can be viewed in modal on logs page."""
-        from registry.donor.models import ContactImportLog
-
         login(user, testapp)
 
         delete_note_if_exists(rc)

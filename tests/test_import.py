@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from flask import url_for
 
+from registry.batch.utils import validate_import_data
 from registry.donor.models import Batch, DonorsOverview, Record
 from registry.extensions import db
 
@@ -655,8 +656,6 @@ class TestImport:
 
 
 def test_sql_server_import_limits():
-    from registry.batch.utils import validate_import_data
-
     prefix = "1234567890;Jan;Novák;Ulice;Město;"
     valid, invalid = validate_import_data(prefix + "012 34;011;2147483647")
     assert valid == [prefix + "01234;011;2147483647"]

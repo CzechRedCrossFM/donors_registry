@@ -5,7 +5,11 @@ from registry.donor.models import Batch, DonationCenter
 from registry.extensions import db
 from registry.utils import DataRequired, database_id
 
-from .utils import validate_contact_import_data, validate_import_data
+from .utils import (
+    process_contact_import_line,
+    validate_contact_import_data,
+    validate_import_data,
+)
 
 
 class ImportForm(FlaskForm):
@@ -134,8 +138,6 @@ class ContactImportForm(FlaskForm):
 
         if self.invalid_lines_content:
             # Normalize valid lines to show only RC, email, and phone for easier review
-            from .utils import process_contact_import_line
-
             normalized_valid_lines = []
             for line in self.valid_lines_content:
                 data = process_contact_import_line(line)

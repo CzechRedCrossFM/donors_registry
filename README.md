@@ -45,6 +45,9 @@ The login needs permission to create/drop databases. Interrupted runs may leave 
 The complete suite runs against MSSQL in GitHub Actions too. Azure and Blob calls
 are mocked; database queries, migrations and backup/restore use real SQL Server.
 
+Keep Python imports at module scope by default. Use local imports only when
+needed, such as for dependencies available only in certain environments.
+
 Run lint checks with `tox -e lint`. To enable checks before commits, install the
 extra dependencies and run `pre-commit install`.
 

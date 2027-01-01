@@ -21,6 +21,7 @@ from registry.donor.models import (
 )
 from registry.extensions import db
 from registry.list.models import Medals
+from registry.utils import get_list_of_images
 
 from .fixtures import delete_note_if_exists, new_rc_if_ignored, sample_of_rc
 from .helpers import login
@@ -692,8 +693,6 @@ class TestAwardPrepExport:
 
 @pytest.mark.parametrize("folder", ["stamps", "signatures"])
 def test_artwork_requires_login(app, user, testapp, folder):
-    from registry.utils import get_list_of_images
-
     path = get_list_of_images(folder)[0]
     with app.app_context():
         testapp.get(path, status=403)

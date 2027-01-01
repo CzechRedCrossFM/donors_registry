@@ -1,6 +1,12 @@
+import csv
 import re
+from io import StringIO
 
-from registry.utils import is_valid_rc
+from openpyxl import load_workbook
+
+from registry.donor.models import DonorsOverview
+from registry.extensions import db
+from registry.utils import EMAIL_RE, PHONE_RE, RC_RE, is_valid_rc
 
 
 def get_part_of_line(line, delimiter=";"):
@@ -147,9 +153,6 @@ def parse_contact_line(line):
     Parse a line to extract rodne cislo, email, and phone number.
     Returns: tuple (rodne_cislo, email, phone, errors)
     """
-    from registry.donor.models import DonorsOverview
-    from registry.utils import EMAIL_RE, PHONE_RE, RC_RE
-
     errors = []
     rodne_cislo = None
     email = None
@@ -170,8 +173,6 @@ def parse_contact_line(line):
         line = line.replace(rodne_cislo, "")
 
         # Check if donor exists
-        from registry.extensions import db
-
         donor = db.session.get(DonorsOverview, rodne_cislo)
         if not donor:
             errors.append("dárce s tímto rodným číslem neexistuje")
@@ -239,8 +240,6 @@ def convert_xlsx_to_text(file):
     Convert XLSX file to plain text, one row per line.
     Returns: string with all rows joined by newlines
     """
-    from openpyxl import load_workbook
-
     workbook = load_workbook(filename=file, read_only=True)
     sheet = workbook.active
 
@@ -262,9 +261,6 @@ def convert_csv_to_text(file, encoding="utf-8"):
     Convert CSV file to plain text, one row per line.
     Returns: string with all rows joined by newlines
     """
-    import csv
-    from io import StringIO
-
     # Read file content
     content = file.read().decode(encoding)
 

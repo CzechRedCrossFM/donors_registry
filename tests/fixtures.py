@@ -22,6 +22,7 @@ from registry.donor.models import DonorsOverview, IgnoredDonors, Note
 from registry.extensions import db as _db
 from registry.list.seed import seed_reference_data
 from registry.user.models import User
+from tests import settings
 
 from .utils import (
     get_test_data_df,
@@ -38,8 +39,6 @@ TEST_RECORDS = 1000  # Number of test imports to use in test database
 @fixture(scope="session")
 def app():
     """Create and destroy only this run's random database on a disposable server."""
-    from tests import settings
-
     url = make_url(os.environ["DONORS_TEST_SERVER_URL"])
     if url.drivername != "mssql+pyodbc" or url.database != "master":
         raise ValueError(

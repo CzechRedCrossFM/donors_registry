@@ -1,10 +1,14 @@
 """Production configuration and health checks must fail safely."""
 
 import runpy
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
+
+from registry.app import create_app
+from registry.extensions import bcrypt
 
 
 @pytest.mark.parametrize("debug", ["false", "0"])
@@ -46,11 +50,6 @@ def test_readiness_checks_database_without_breaking_liveness(app, db):
 
 
 def test_application_rejects_sqlite():
-    from types import SimpleNamespace
-
-    from registry.app import create_app
-    from registry.extensions import bcrypt
-
     previous_rounds = bcrypt.generate_password_hash("settings-check").split(b"$")[2]
     with pytest.raises(ValueError, match="Only MSSQL"):
         create_app(

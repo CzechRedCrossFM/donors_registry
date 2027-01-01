@@ -437,8 +437,6 @@ class TestAwardEligibilitySnapshot:
 
         if count > 0:
             # If there are eligible donors, skip this test
-            import pytest
-
             pytest.skip("Test data has eligible plk donors")
 
         # Try to download - should redirect with warning
