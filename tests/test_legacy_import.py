@@ -122,3 +122,33 @@ def test_legacy_import_preserves_long_historical_fields(db, tmp_path):
             ).one()
             == fields
         )
+
+
+def test_replace_dev_refuses_other_databases(db, tmp_path):
+    snapshot = tmp_path / "legacy.sqlite"
+    legacy_snapshot(db, snapshot)
+    with pytest.raises(ClickException, match="local donors"):
+        import_snapshot(snapshot, replace_dev=True)
+
+
+def test_replace_dev_rolls_back_then_replaces(db, user, tmp_path, monkeypatch):
+    snapshot = tmp_path / "legacy.sqlite"
+    expected = legacy_snapshot(db, snapshot)
+    monkeypatch.setattr(
+        "tools.import_legacy_sqlite.require_dev_database", lambda conn: None
+    )
+    users = db.metadata.tables["users"]
+    with db.engine.begin() as connection:
+        connection.execute(users.update().values(active=False))
+    with sqlite3.connect(snapshot) as source:
+        source.execute("ALTER TABLE records ADD COLUMN unexpected TEXT")
+    with pytest.raises(ClickException, match="Unexpected columns in records"):
+        import_snapshot(snapshot, replace_dev=True)
+    with db.engine.connect() as connection:
+        assert connection.scalar(select(users.c.active)) is False
+    with sqlite3.connect(snapshot) as source:
+        source.execute("ALTER TABLE records DROP COLUMN unexpected")
+    import_snapshot(snapshot, replace_dev=True)
+    with db.engine.connect() as connection:
+        for table in db.metadata.sorted_tables:
+            assert digest(connection.execute(select(table))) == expected[table.name]

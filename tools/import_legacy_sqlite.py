@@ -1,19 +1,21 @@
 """One-time cutover tool. SQLite is read-only input, never an application backend.
 
 Run from the application checkout: python -m tools.import_legacy_sqlite SNAPSHOT
-The application DATABASE_URL must point at an empty, migrated MSSQL database.
+Use --replace-dev only to overwrite the local development database.
 This tool and the source snapshot are deliberately excluded from production images.
 """
 
+import os
 import sqlite3
 from pathlib import Path
 
 import click
+from dotenv import load_dotenv
 from sqlalchemy import Integer, LargeBinary, Unicode, select
 
 from registry.app import create_app
 from registry.extensions import db
-from registry.transfer import decode_row, digest, require_empty
+from registry.transfer import check_schema, decode_row, digest, require_empty
 
 
 def validate_legacy_row(table, row):
@@ -38,7 +40,18 @@ def validate_legacy_row(table, row):
     return values
 
 
-def import_snapshot(path):
+def require_dev_database(connection):
+    url = connection.engine.url
+    if url.host not in ("127.0.0.1", "localhost", "db") or url.database != "donors":
+        raise click.ClickException("Replacement requires the local donors database.")
+    name, edition = connection.exec_driver_sql(
+        "SELECT DB_NAME(), SERVERPROPERTY('Edition')"
+    ).one()
+    if name != "donors" or not edition.startswith("Developer Edition"):
+        raise click.ClickException("Replacement requires SQL Server Developer Edition.")
+
+
+def import_snapshot(path, *, replace_dev=False):
     with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as source:
         source.execute("BEGIN")
         if source.execute("PRAGMA integrity_check").fetchone() != ("ok",):
@@ -57,7 +70,13 @@ def import_snapshot(path):
                 "Legacy source schema does not match the application."
             )
         with db.engine.begin() as destination:
-            require_empty(destination)
+            if replace_dev:
+                require_dev_database(destination)
+                check_schema(destination)
+                for table in reversed(db.metadata.sorted_tables):
+                    destination.execute(table.delete())
+            else:
+                require_empty(destination)
             for table in db.metadata.sorted_tables:
                 columns = {
                     row[1]
@@ -89,9 +108,17 @@ def import_snapshot(path):
 
 @click.command()
 @click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
-def main(path):
+@click.option(
+    "--replace-dev",
+    is_flag=True,
+    help="Replace all local donors data, including users.",
+)
+def main(path, replace_dev):
+    if replace_dev:
+        load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+        os.environ["FLASK_DEBUG"] = "false"
     with create_app().app_context():
-        import_snapshot(path)
+        import_snapshot(path, replace_dev=replace_dev)
 
 
 if __name__ == "__main__":

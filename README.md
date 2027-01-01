@@ -94,11 +94,25 @@ The backup must be paired with this application's migration history and artwork.
 
 ## Importing the previous database
 
-Use a fresh SQL Server database for each rehearsal and for cutover. The importer
-requires the current schema with **empty application tables**. Skip
-`flask init-reference-data`, `flask create-user` and `flask install-test-data`.
-The normal Compose web command seeds reference lists automatically. Keep it
-pointed at `donors`.
+### Replace local development data
+
+Start the usual Compose stack so the schema is current. From the project root,
+use the Python environment created by tox and pass the downloaded SQLite file:
+
+```bash
+.tox/py313/bin/python -m tools.import_legacy_sqlite --replace-dev /path/to/download.sqlite
+```
+
+This replaces **all data including users** in the local SQL Server Developer
+database `donors`. Sign out and use an imported account at
+[the usual development URL](http://127.0.0.1:8000). The importer reads the
+snapshot without modifying it and checks every table's row count and checksum
+before committing. A failed import rolls back the replacement. Back up any
+development data you want to keep after a successful import.
+
+Use a protected local environment with outgoing mail and debug logging disabled
+when testing with real donor data. The SQLite copy and SQL volume both contain
+personal information and password hashes.
 
 ### Prepare the SQLite snapshot
 
@@ -113,62 +127,11 @@ sqlite3 -readonly /secure/cutover.sqlite 'SELECT version_num FROM alembic_versio
 
 The revision must be `72e643ad5b8c`. If it is older, upgrade a copy using the
 legacy application's migrations and check again. Keep the original unchanged.
-Use a sanitized copy for routine development. A full snapshot includes donor
-identifiers, contact details, notes and password hashes. Only use it on an
-authorized, isolated machine with protected storage and private credentials.
-Remember that the local SQL volume retains the imported data.
-
-### Rehearse locally
-
-These Bash commands assume the local `.env` described above, the Python
-environment from `tox -e py313` and the Compose development image. Run them
-from the repository root in a fresh shell. The new database is on the same
-local SQL Server as `donors`. Creation fails if the name is already in use.
-
-```bash
-set -e
-source .tox/py313/bin/activate
-source .env
-unset AZURE_CLIENT_ID SQL_ACCESS_TOKEN
-export FLASK_DEBUG=false SMTP_SERVER=127.0.0.1 SMTP_PORT=1
-export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-export DATABASE_URL="mssql+pyodbc://sa:${MSSQL_SA_PASSWORD}@127.0.0.1:1433/donors_rehearsal?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
-
-docker compose up -d --wait db
-docker compose exec -T db sh -c '
-  export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"
-  /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "CREATE DATABASE donors_rehearsal COLLATE Czech_100_CI_AS_SC_UTF8" &&
-  /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "ALTER DATABASE donors_rehearsal SET ALLOW_SNAPSHOT_ISOLATION ON"
-'
-flask db upgrade
-python -m tools.import_legacy_sqlite /secure/cutover.sqlite
-```
-
-Wait for successful completion. The importer reads SQLite in read-only mode,
-checks integrity, revision, tables, columns and field sizes, then verifies
-row counts and checksums inside a single destination transaction. Any failure
-rolls back the imported rows. Fix the issue and retry against the empty target.
-
-Start a separate web process from the same shell. This overrides the seeding
-command and uses the development image's placeholder artwork. The snapshot
-stays on the host. SMTP points at an unused local port.
-
-```bash
-DATABASE_URL="${DATABASE_URL/@127.0.0.1:/@db:}" \
-docker compose run --rm --no-deps -p 127.0.0.1:8001:8000 \
-  -e DATABASE_URL -e SECRET_KEY -e FLASK_DEBUG -e SMTP_SERVER -e SMTP_PORT \
-  web gunicorn --bind 0.0.0.0:8000 app:app
-```
-
-Open [the rehearsal](http://127.0.0.1:8001) and sign in with an imported
-account. Compare totals, notes, awards and eligibility snapshots with the
-source. After recording the baseline, run `flask refresh-overview` in the
-same host environment and compare again. Stop the process with Ctrl+C.
-To resume later, reuse the environment setup and web command only. Remove
-the rehearsal database and snapshot when no longer needed. Avoid
-`docker compose down -v`, which also deletes the ordinary development database.
 
 ### First Azure cutover
+
+The default import requires **empty application tables**. Skip reference
+seeding, account creation and test data. Never use `--replace-dev` on Azure.
 
 1. Rehearse against a separate Azure SQL database first. Provision the final
    empty database with the same collation as development. Keep the new web
