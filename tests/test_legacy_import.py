@@ -86,8 +86,8 @@ def test_legacy_value_mismatch_rolls_back_import(db, tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "column, value",
     [
-        ("postal_code", "123 45"),
-        ("kod_pojistovny", "1111"),
+        ("postal_code", "1" * 33),
+        ("kod_pojistovny", "1" * 33),
         ("donation_count", 2147483648),
     ],
 )
@@ -101,3 +101,24 @@ def test_legacy_import_rejects_oversized_values(db, tmp_path, column, value):
         import_snapshot(snapshot)
     assert str(value) not in str(error.value)
     assert_empty(db)
+
+
+def test_legacy_import_preserves_long_historical_fields(db, tmp_path):
+    snapshot = tmp_path / "legacy.sqlite"
+    legacy_snapshot(db, snapshot)
+    fields = ("1234567890123", "123 45 historical postal", "0000000001")
+    with sqlite3.connect(snapshot) as connection:
+        connection.execute(
+            "UPDATE records SET rodne_cislo=?, postal_code=?, kod_pojistovny=? "
+            "WHERE id=(SELECT MIN(id) FROM records)",
+            fields,
+        )
+    clear_database(db)
+    import_snapshot(snapshot)
+    with db.engine.connect() as connection:
+        assert (
+            connection.exec_driver_sql(
+                "SELECT TOP 1 rodne_cislo, postal_code, kod_pojistovny FROM records ORDER BY id"
+            ).one()
+            == fields
+        )

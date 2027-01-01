@@ -31,13 +31,13 @@ class Record(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     batch_id = db.Column(db.ForeignKey(Batch.id, ondelete="CASCADE"), nullable=False)
     batch = db.relationship("Batch")
-    rodne_cislo = db.Column(db.Unicode(10), index=True, nullable=False)
+    rodne_cislo = db.Column(db.Unicode(32), index=True, nullable=False)
     first_name = db.Column(db.Unicode, nullable=False)
     last_name = db.Column(db.Unicode, nullable=False)
     address = db.Column(db.Unicode, nullable=False)
     city = db.Column(db.Unicode, nullable=False)
-    postal_code = db.Column(db.Unicode(5), nullable=False)
-    kod_pojistovny = db.Column(db.Unicode(3), nullable=False)
+    postal_code = db.Column(db.Unicode(32), nullable=False)
+    kod_pojistovny = db.Column(db.Unicode(32), nullable=False)
     donation_count = db.Column(db.Integer, nullable=False)
 
     def __repr__(self):
@@ -88,14 +88,14 @@ def latest_donation_records(cutoff=None, rodne_cislo=None):
 
 class IgnoredDonors(db.Model):
     __tablename__ = "ignored_donors"
-    rodne_cislo = db.Column(db.Unicode(10), primary_key=True)
+    rodne_cislo = db.Column(db.Unicode(32), primary_key=True)
     reason = db.Column(db.Unicode, nullable=False)
     ignored_since = db.Column(timestamp_type, nullable=False)
 
 
 class AwardedMedals(db.Model):
     __tablename__ = "awarded_medals"
-    rodne_cislo = db.Column(db.Unicode(10), index=True, nullable=False)
+    rodne_cislo = db.Column(db.Unicode(32), index=True, nullable=False)
     medal_id = db.Column(db.ForeignKey(Medals.id))
     medal = db.relationship("Medals")
     # NULL means unknown data - imported from the old system
@@ -115,7 +115,7 @@ class AwardEligibilitySnapshot(db.Model):
     medal_id = db.Column(db.ForeignKey(Medals.id), nullable=False)
     medal = db.relationship("Medals")
     year = db.Column(db.Integer, nullable=False)
-    rodne_cislo = db.Column(db.Unicode(10), nullable=False)
+    rodne_cislo = db.Column(db.Unicode(32), nullable=False)
     created_at = db.Column(timestamp_type, nullable=False)
     __table_args__ = (db.PrimaryKeyConstraint("medal_id", "year", "rodne_cislo"),)
 
@@ -194,13 +194,13 @@ class AwardEligibilitySnapshot(db.Model):
 
 class DonorsOverview(db.Model):
     __tablename__ = "donors_overview"
-    rodne_cislo = db.Column(db.Unicode(10), primary_key=True)
+    rodne_cislo = db.Column(db.Unicode(32), primary_key=True)
     first_name = db.Column(db.Unicode, nullable=False)
     last_name = db.Column(db.Unicode, nullable=False)
     address = db.Column(db.Unicode, nullable=False)
     city = db.Column(db.Unicode, nullable=False)
-    postal_code = db.Column(db.Unicode(5), nullable=False)
-    kod_pojistovny = db.Column(db.Unicode(3), nullable=False)
+    postal_code = db.Column(db.Unicode(32), nullable=False)
+    kod_pojistovny = db.Column(db.Unicode(32), nullable=False)
     donation_count_fm = db.Column(db.Integer, nullable=False)
     donation_count_fm_bubenik = db.Column(db.Integer, nullable=False)
     donation_count_trinec = db.Column(db.Integer, nullable=False)
@@ -447,7 +447,7 @@ class DonorsOverview(db.Model):
 
 class Note(db.Model):
     __tablename__ = "notes"
-    rodne_cislo = db.Column(db.Unicode(10), primary_key=True)
+    rodne_cislo = db.Column(db.Unicode(32), primary_key=True)
     note = db.Column(db.UnicodeText)
 
     def __repr__(self):
@@ -470,13 +470,13 @@ class Note(db.Model):
 
 class DonorsOverride(db.Model):
     __tablename__ = "donors_override"
-    rodne_cislo = db.Column(db.Unicode(10), primary_key=True)
+    rodne_cislo = db.Column(db.Unicode(32), primary_key=True)
     first_name = db.Column(db.Unicode)
     last_name = db.Column(db.Unicode)
     address = db.Column(db.Unicode)
     city = db.Column(db.Unicode)
-    postal_code = db.Column(db.Unicode(5))
-    kod_pojistovny = db.Column(db.Unicode(3))
+    postal_code = db.Column(db.Unicode(32))
+    kod_pojistovny = db.Column(db.Unicode(32))
 
     def to_dict(self):
         result = {}
