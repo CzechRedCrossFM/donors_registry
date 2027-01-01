@@ -223,7 +223,7 @@ class TestAwardEligibilitySnapshot:
 
         # Find a donor who already has kr3 medal
         do = DonorsOverview.query.filter(
-            DonorsOverview.awarded_medal_kr3.is_(True)
+            DonorsOverview.awarded_medal_kr3 == db.true()
         ).first()
 
         if do is None:
@@ -306,38 +306,30 @@ class TestAwardEligibilitySnapshot:
         ).first()
         assert eligible is not None
 
-    def test_get_eligible_rodne_cisla_returns_none_when_no_snapshot(self, db):
-        """get_eligible_rodne_cisla should return None if snapshot doesn't exist."""
-        medal = Medals.query.filter(Medals.slug == "kr1").first()
-        current_year = datetime.now().year
+    def test_snapshot_summary(self, db):
+        medal = Medals.query.filter_by(slug="kr3").first()
+        year = datetime.now().year
+        assert AwardEligibilitySnapshot.summary(medal.id, year) is None
+        count = AwardEligibilitySnapshot.create_snapshot(medal, year)
+        summary = AwardEligibilitySnapshot.summary(medal.id, year)
+        assert summary.donor_count == count > 0
+        assert isinstance(summary.created_at, datetime)
 
-        # Ensure no snapshot exists
-        AwardEligibilitySnapshot.query.filter_by(
-            medal_id=medal.id, year=current_year
-        ).delete()
-        db.session.commit()
-
-        # Should return None
-        result = AwardEligibilitySnapshot.get_eligible_rodne_cisla(
-            medal.id, current_year
+    def test_empty_snapshot_summary(self, db):
+        medal = Medals.query.filter_by(slug="plk").first()
+        now = datetime.now()
+        db.session.add(
+            AwardEligibilitySnapshot(
+                medal_id=medal.id,
+                year=now.year,
+                rodne_cislo="__EMPTY__",
+                created_at=now,
+            )
         )
-        assert result is None
-
-    def test_get_eligible_rodne_cisla_returns_list(self, db):
-        """get_eligible_rodne_cisla should return list when snapshot exists."""
-        medal = Medals.query.filter(Medals.slug == "kr3").first()
-        current_year = datetime.now().year
-
-        # Create snapshot if it doesn't exist
-        AwardEligibilitySnapshot.create_snapshot(medal, current_year)
-
-        # Should return list
-        result = AwardEligibilitySnapshot.get_eligible_rodne_cisla(
-            medal.id, current_year
-        )
-        assert result is not None
-        assert isinstance(result, list)
-        assert len(result) > 0
+        db.session.flush()
+        summary = AwardEligibilitySnapshot.summary(medal.id, now.year)
+        assert summary.donor_count == 0
+        assert summary.created_at == now
 
     def test_snapshot_created_at_timestamp(self, db):
         """Snapshots should have created_at timestamp set."""
@@ -445,8 +437,6 @@ class TestAwardEligibilitySnapshot:
 
         if count > 0:
             # If there are eligible donors, skip this test
-            import pytest
-
             pytest.skip("Test data has eligible plk donors")
 
         # Try to download - should redirect with warning

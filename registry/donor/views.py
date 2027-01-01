@@ -19,9 +19,10 @@ from flask_login import login_required
 from flask_weasyprint import CSS, HTML
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
-from sqlalchemy import and_, collate, extract
+from sqlalchemy import and_, extract
 from werkzeug.wrappers import Response
 
+from registry.database import czech_order
 from registry.extensions import db
 from registry.list.models import DonationCenter, Medals
 from registry.utils import (
@@ -76,11 +77,9 @@ def get_eligible_donors_for_medal(medal):
     """
     if medal.use_snapshot():
         current_year = datetime.now().year
-        eligible_rodne_cisla = AwardEligibilitySnapshot.get_eligible_rodne_cisla(
-            medal.id, current_year
-        )
+        snapshot = AwardEligibilitySnapshot.summary(medal.id, current_year)
 
-        if eligible_rodne_cisla is None:
+        if snapshot is None:
             # No snapshot exists
             flash(
                 f"Pro {medal.title} nebyl dosud vytvořen snapshot pro rok {current_year}. "
@@ -89,18 +88,24 @@ def get_eligible_donors_for_medal(medal):
             )
             return None
 
-        if not eligible_rodne_cisla:
+        if not snapshot.donor_count:
             # Snapshot exists but is empty
             return []
 
         return (
             DonorsOverview.query.filter(
                 and_(
-                    DonorsOverview.rodne_cislo.in_(eligible_rodne_cisla),
-                    getattr(DonorsOverview, "awarded_medal_" + medal.slug).is_(False),
+                    DonorsOverview.rodne_cislo.in_(
+                        db.select(AwardEligibilitySnapshot.rodne_cislo).where(
+                            AwardEligibilitySnapshot.medal_id == medal.id,
+                            AwardEligibilitySnapshot.year == current_year,
+                        )
+                    ),
+                    getattr(DonorsOverview, "awarded_medal_" + medal.slug)
+                    == db.false(),
                 )
             )
-            .order_by(collate(DonorsOverview.last_name, "czech"))
+            .order_by(czech_order(DonorsOverview.last_name))
             .all()
         )
     else:
@@ -109,10 +114,11 @@ def get_eligible_donors_for_medal(medal):
             DonorsOverview.query.filter(
                 and_(
                     DonorsOverview.donation_count_total >= medal.minimum_donations,
-                    getattr(DonorsOverview, "awarded_medal_" + medal.slug).is_(False),
+                    getattr(DonorsOverview, "awarded_medal_" + medal.slug)
+                    == db.false(),
                 )
             )
-            .order_by(collate(DonorsOverview.last_name, "czech"))
+            .order_by(czech_order(DonorsOverview.last_name))
             .all()
         )
 
@@ -157,14 +163,13 @@ def overview_data(year=None, medal_slug=None):
     if year is not None:
         year = year if year else None
         medal = Medals.query.filter(Medals.slug == medal_slug).first()
-        awarded_medals = AwardedMedals.query.filter(
+        awarded_medals = db.select(AwardedMedals.rodne_cislo).where(
             and_(
                 extract("year", AwardedMedals.awarded_at) == year,
                 AwardedMedals.medal_id == medal.id,
             ),
-        ).all()
-        rodna_cisla = [am.rodne_cislo for am in awarded_medals]
-        filter_ = DonorsOverview.rodne_cislo.in_(rodna_cisla)
+        )
+        filter_ = DonorsOverview.rodne_cislo.in_(awarded_medals)
     all_records_count = DonorsOverview.query.filter(filter_).count()
 
     # WHERE part
@@ -458,54 +463,49 @@ def award_prep(medal_slug):
     snapshot_info = None
     if medal.use_snapshot():
         current_year = datetime.now().year
-        eligible_rodne_cisla = AwardEligibilitySnapshot.get_eligible_rodne_cisla(
-            medal.id, current_year
-        )
+        snapshot = AwardEligibilitySnapshot.summary(medal.id, current_year)
 
-        if eligible_rodne_cisla is None:
+        if snapshot is None:
             # No snapshot exists - show live data and button to create snapshot
             donors = DonorsOverview.query.filter(
                 and_(
                     DonorsOverview.donation_count_total >= medal.minimum_donations,
-                    getattr(DonorsOverview, "awarded_medal_" + medal_slug).is_(False),
+                    getattr(DonorsOverview, "awarded_medal_" + medal_slug)
+                    == db.false(),
                 )
             ).all()
             snapshot_info = {"exists": False, "year": current_year}
         else:
             # Snapshot exists - use it
-            if eligible_rodne_cisla:
+            if snapshot.donor_count:
                 donors = DonorsOverview.query.filter(
                     and_(
-                        DonorsOverview.rodne_cislo.in_(eligible_rodne_cisla),
-                        getattr(DonorsOverview, "awarded_medal_" + medal_slug).is_(
-                            False
+                        DonorsOverview.rodne_cislo.in_(
+                            db.select(AwardEligibilitySnapshot.rodne_cislo).where(
+                                AwardEligibilitySnapshot.medal_id == medal.id,
+                                AwardEligibilitySnapshot.year == current_year,
+                            )
                         ),
+                        getattr(DonorsOverview, "awarded_medal_" + medal_slug)
+                        == db.false(),
                     )
                 ).all()
             else:
                 # Snapshot exists but is empty
                 donors = []
 
-            # Get snapshot creation timestamp
-            first_snapshot = (
-                AwardEligibilitySnapshot.query.filter_by(
-                    medal_id=medal.id, year=current_year
-                )
-                .order_by(AwardEligibilitySnapshot.created_at)
-                .first()
-            )
             snapshot_info = {
                 "exists": True,
                 "year": current_year,
-                "created_at": first_snapshot.created_at if first_snapshot else None,
-                "count": len(eligible_rodne_cisla),
+                "created_at": snapshot.created_at,
+                "count": snapshot.donor_count,
             }
     else:
         # Use current donation counts for bronze, silver, and gold
         donors = DonorsOverview.query.filter(
             and_(
                 DonorsOverview.donation_count_total >= medal.minimum_donations,
-                getattr(DonorsOverview, "awarded_medal_" + medal_slug).is_(False),
+                getattr(DonorsOverview, "awarded_medal_" + medal_slug) == db.false(),
             )
         ).all()
 
@@ -616,7 +616,7 @@ def create_snapshot(medal_slug):
     current_year = datetime.now().year
 
     # Check if snapshot already exists for this year
-    existing = AwardEligibilitySnapshot.get_eligible_rodne_cisla(medal.id, current_year)
+    existing = AwardEligibilitySnapshot.summary(medal.id, current_year)
     if existing is not None:
         flash(
             f"Snapshot pro {medal.title} ({current_year}) již existuje.",

@@ -1,12 +1,20 @@
 """The app module, containing the app factory function."""
 
 import logging
+import posixpath
 import sys
+from pathlib import Path
 from random import choice
 
-from flask import Flask, flash, redirect, url_for
+from alembic.script import ScriptDirectory
+from flask import Flask, abort, flash, redirect, request, url_for
+from flask_login import current_user
+from sqlalchemy import select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 
-from registry import batch, commands, donor, public, user
+from registry import batch, commands, donor, public, transfer, user
+from registry.database import configure_sql_auth
 from registry.extensions import (
     bcrypt,
     csrf_protect,
@@ -14,7 +22,13 @@ from registry.extensions import (
     login_manager,
     migrate,
 )
-from registry.utils import capitalize, format_postal_code, template_globals
+from registry.list.seed import REFERENCE_DATA
+from registry.utils import (
+    capitalize,
+    format_postal_code,
+    get_list_of_images,
+    template_globals,
+)
 
 
 def create_app(config_object="registry.settings"):
@@ -30,6 +44,43 @@ def create_app(config_object="registry.settings"):
     register_blueprints(app)
     register_commands(app)
     configure_logger(app)
+
+    @app.before_request
+    def protect_artwork():
+        # Both Flask and the blueprints serve the same static directory.
+        if request.endpoint and request.endpoint.split(".")[-1] == "static":
+            filename = posixpath.normpath(request.view_args["filename"])
+            if (
+                filename.startswith(("stamps/", "signatures/"))
+                and not current_user.is_authenticated
+            ):
+                abort(403)
+
+    @app.get("/healthz")
+    def health():
+        return "ok", 200
+
+    head = ScriptDirectory(Path(app.root_path).parent / "migrations").get_current_head()
+
+    @app.get("/readyz")
+    def ready():
+        try:
+            with db.engine.connect() as connection:
+                revisions = connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all()
+                if revisions != [head]:
+                    return "not ready", 503
+                for name, rows in REFERENCE_DATA.items():
+                    slugs = connection.scalars(select(db.metadata.tables[name].c.slug))
+                    if set(slugs) != {row["slug"] for row in rows}:
+                        return "not ready", 503
+        except SQLAlchemyError:
+            return "not ready", 503
+        for folder in ("stamps", "signatures"):
+            if not get_list_of_images(folder):
+                return "not ready", 503
+        return "ok", 200
 
     @app.errorhandler(404)
     def page_not_found(e):
@@ -75,10 +126,14 @@ def create_app(config_object="registry.settings"):
 
 def register_extensions(app):
     """Register Flask extensions."""
+    if make_url(app.config["SQLALCHEMY_DATABASE_URI"]).drivername != "mssql+pyodbc":
+        raise ValueError("Only MSSQL is supported; use a mssql+pyodbc DATABASE_URL.")
     bcrypt.init_app(app)
     db.init_app(app)
     csrf_protect.init_app(app)
     login_manager.init_app(app)
+    with app.app_context():
+        configure_sql_auth(db.engine)
     migrate.init_app(app, db)
     if app.debug:
         from flask_debugtoolbar import DebugToolbarExtension
@@ -100,9 +155,12 @@ def register_blueprints(app):
 def register_commands(app):
     """Register Click commands."""
     app.cli.add_command(commands.create_user)
+    app.cli.add_command(commands.init_reference_data)
     app.cli.add_command(commands.install_test_data)
     app.cli.add_command(commands.refresh_overview)
     app.cli.add_command(commands.import_emails)
+    app.cli.add_command(transfer.restore_database)
+    app.cli.add_command(transfer.backup_database)
 
 
 def configure_logger(app):

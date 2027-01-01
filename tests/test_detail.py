@@ -21,6 +21,7 @@ from registry.donor.models import (
 )
 from registry.extensions import db
 from registry.list.models import Medals
+from registry.utils import get_list_of_images
 
 from .fixtures import delete_note_if_exists, new_rc_if_ignored, sample_of_rc
 from .helpers import login
@@ -282,6 +283,7 @@ class TestAwardDocument:
 
     @pytest.mark.parametrize("rodne_cislo", sample_of_rc(5))
     def test_award_doc_dates(self, user, testapp, db, rodne_cislo):
+        rodne_cislo = new_rc_if_ignored(rodne_cislo)
         today = datetime.now().strftime("%-d. %-m. %Y")
         login(user, testapp)
 
@@ -329,6 +331,7 @@ class TestAwardDocument:
     def test_award_doc_today(self, user, testapp, db, rodne_cislo):
         """Test that if today is set in request arguments,
         document always content today's date"""
+        rodne_cislo = new_rc_if_ignored(rodne_cislo)
         today = datetime.now().strftime("%-d. %-m. %Y")
         login(user, testapp)
         medals = Medals.query.all()
@@ -403,18 +406,12 @@ class TestAwardDocument:
     ):
         rodne_cislo = new_rc_if_ignored(rodne_cislo)
         medal = db.session.get(Medals, medal_id)
-        # Make sure at least some medals are already awarded
-        awarded_medals = (
-            AwardedMedals.query.filter(AwardedMedals.rodne_cislo == rodne_cislo)
-            .order_by(AwardedMedals.medal_id.asc())
-            .all()
-        )
-        if len(awarded_medals) == 0 and medal_id % 2 == 0:
-            am = AwardedMedals(
-                rodne_cislo=rodne_cislo,
-                medal_id=medal_id,
-                awarded_at=datetime.now() - timedelta(weeks=1),
-            )
+        # Exercise known award dates independently of the random donor's history.
+        if medal_id % 2 == 0:
+            am = db.session.get(AwardedMedals, (rodne_cislo, medal_id))
+            if am is None:
+                am = AwardedMedals(rodne_cislo=rodne_cislo, medal_id=medal_id)
+            am.awarded_at = datetime.now() - timedelta(weeks=1)
             db.session.add(am)
             db.session.commit()
             DonorsOverview.refresh_overview()
@@ -526,7 +523,7 @@ class TestEnvelopeLabels:
         eligible_donors = DonorsOverview.query.filter(
             and_(
                 DonorsOverview.donation_count_total >= medal.minimum_donations,
-                getattr(DonorsOverview, "awarded_medal_" + medal.slug).is_(False),
+                getattr(DonorsOverview, "awarded_medal_" + medal.slug) == db.false(),
             )
         ).count()
 
@@ -544,7 +541,7 @@ class TestEnvelopeLabels:
         eligible_donors = DonorsOverview.query.filter(
             and_(
                 DonorsOverview.donation_count_total >= medal.minimum_donations,
-                getattr(DonorsOverview, "awarded_medal_" + medal.slug).is_(False),
+                getattr(DonorsOverview, "awarded_medal_" + medal.slug) == db.false(),
             )
         ).all()
 
@@ -570,7 +567,7 @@ class TestEnvelopeLabels:
         eligible_donors = DonorsOverview.query.filter(
             and_(
                 DonorsOverview.donation_count_total >= medal.minimum_donations,
-                getattr(DonorsOverview, "awarded_medal_" + medal.slug).is_(False),
+                getattr(DonorsOverview, "awarded_medal_" + medal.slug) == db.false(),
             )
         ).count()
 
@@ -605,7 +602,7 @@ class TestEnvelopeLabels:
         eligible_donors = DonorsOverview.query.filter(
             and_(
                 DonorsOverview.donation_count_total >= medal.minimum_donations,
-                getattr(DonorsOverview, "awarded_medal_" + medal.slug).is_(False),
+                getattr(DonorsOverview, "awarded_medal_" + medal.slug) == db.false(),
             )
         ).count()
 
@@ -639,7 +636,7 @@ class TestEnvelopeLabels:
         eligible_donors = DonorsOverview.query.filter(
             and_(
                 DonorsOverview.donation_count_total >= medal.minimum_donations,
-                getattr(DonorsOverview, "awarded_medal_" + medal.slug).is_(False),
+                getattr(DonorsOverview, "awarded_medal_" + medal.slug) == db.false(),
             )
         ).all()
 
@@ -692,3 +689,13 @@ class TestAwardPrepExport:
                     break
                 last_name = workbook[sheetname][f"B{x}"].value
                 assert last_name in page
+
+
+@pytest.mark.parametrize("folder", ["stamps", "signatures"])
+def test_artwork_requires_login(app, user, testapp, folder):
+    path = get_list_of_images(folder)[0]
+    with app.app_context():
+        testapp.get(path, status=403)
+        testapp.get("/users" + path, status=403)
+    login(user, testapp)
+    testapp.get(path, status=200)

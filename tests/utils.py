@@ -5,6 +5,8 @@ from itertools import cycle
 from random import choice, uniform
 from string import ascii_letters, digits
 
+import pandas
+
 from registry.donor.models import (
     AwardedMedals,
     Batch,
@@ -161,8 +163,6 @@ def test_data_medals(db):
 @lru_cache()
 def get_test_data_df(lines):
     """Returns test data from imports.csv as Pandas DataFrame"""
-    import pandas  # noqa
-
     return pandas.read_csv(
         "tests/data/imports.csv", dtype={"RC": str, "PSC": str, "POJISTOVNA": str}
     ).head(lines)
@@ -202,7 +202,13 @@ def test_data_overrides(db, limit=25):
     fields = cycle(DonorsOverview.basic_fields)
 
     for index, record in tqdm(
-        enumerate(db.session.query(Record).group_by(Record.rodne_cislo).all()),
+        enumerate(
+            Record.query.filter(
+                Record.id.in_(
+                    db.select(db.func.min(Record.id)).group_by(Record.rodne_cislo)
+                )
+            ).all()
+        ),
         desc="Overrides for donors",
     ):
         if index > limit:

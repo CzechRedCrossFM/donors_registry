@@ -1,15 +1,12 @@
 """Helper utilities and decorators."""
 
 import datetime
-import os
 import re
 import smtplib
-from contextlib import contextmanager
 from email.message import EmailMessage
-from glob import glob
 from pathlib import Path
 
-from flask import flash, url_for
+from flask import current_app, flash, url_for
 from markupsafe import Markup
 from wtforms.validators import DataRequired as OriginalDataRequired
 from wtforms.validators import ValidationError
@@ -22,6 +19,15 @@ PHONE_RE = r"(?:\+420|00420)\s?[1-9]\d{2}\s?\d{3}\s?\d{3}|(?<!\d)[1-9]\d{2}\s?\d
 # RC: slash format or 9-10 digits (valid)
 # This might collide with phone numbers, but it's not a problem because we validate the RC first.
 RC_RE = r"\b\d{6}/\d{3,4}\b|\b\d{9,10}\b"
+
+
+def database_id(value):
+    """Parse a positive SQL INT key before passing untrusted input to the driver."""
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 < value <= 2147483647 else None
 
 
 def capitalize(string):
@@ -59,24 +65,13 @@ def template_globals():
     return dict(all_medals=all_medals)
 
 
-@contextmanager
-def cd(newdir):
-    prevdir = os.getcwd()
-    os.chdir(os.path.expanduser(newdir))
-    try:
-        yield
-    finally:
-        os.chdir(prevdir)
-
-
 def get_list_of_images(folder):
-    """Returns list of all *.png files from given folder."""
-    result = []
-    with cd(Path(__file__).parent / "static"):
-        for f in glob(f"{folder}/*.png"):
-            result.append(url_for("static", filename=f))
-
-    return result
+    """Return URLs of nonempty artwork files available to the templates."""
+    return [
+        url_for("static", filename=f"{folder}/{image.name}")
+        for image in (Path(current_app.static_folder) / folder).glob("*.png")
+        if image.is_file() and image.stat().st_size
+    ]
 
 
 class NumericValidator:

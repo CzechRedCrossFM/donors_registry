@@ -1,0 +1,64 @@
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: 'Y'
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+      MSSQL_MEMORY_LIMIT_MB: '2048'
+    ports:
+      - '127.0.0.1:1433:1433'
+    volumes:
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ['CMD-SHELL', '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -C -Q "SELECT 1" -b -o /dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  init-db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+    entrypoint: ['/opt/mssql-tools18/bin/sqlcmd']
+    command: ['-S', 'db', '-U', 'sa', '-C', '-b', '-Q', "IF DB_ID('donors') IS NULL CREATE DATABASE donors COLLATE Czech_100_CI_AS_SC_UTF8; ALTER DATABASE donors SET ALLOW_SNAPSHOT_ISOLATION ON;"]
+  web:
+    build:
+      context: .
+      target: development
+    depends_on:
+      init-db:
+        condition: service_completed_successfully
+    environment:
+      FLASK_DEBUG: ${FLASK_DEBUG:-true}
+      SECRET_KEY: ${SECRET_KEY}
+      SMTP_SERVER: ${SMTP_SERVER}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_LOGIN: ${SMTP_LOGIN}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      EMAIL_SENDER: ${EMAIL_SENDER}
+      DATABASE_URL: "mssql+pyodbc://sa:${MSSQL_SA_PASSWORD}@db:1433/donors?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
+      DONORS_TEST_SERVER_URL: "mssql+pyodbc://sa:${MSSQL_SA_PASSWORD}@db:1433/master?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
+    ports:
+      - '127.0.0.1:8000:8000'
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - ./app.py:/app/app.py:ro,z
+      - ./migrations:/app/migrations:ro,z
+      - ./tests:/app/tests:ro,z
+      - ./tools:/app/tools:ro,z
+    develop:
+      watch:
+        - action: sync
+          path: ./registry
+          target: /app/registry
+volumes:
+  mssql-data:
