@@ -17,6 +17,20 @@ jobs:
           python-version: '3.13'
       - run: pip install tox
       - run: tox -e lint
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the development stack
+        run: |
+          cp .env.example .env
+          docker compose up --build -d --wait
+          curl -fsS http://127.0.0.1:8000/ > /dev/null
+          docker compose exec -T web flask create-user test@example.invalid Only_for_CI_42!
+      - name: Show development logs
+        if: failure()
+        run: docker compose logs
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

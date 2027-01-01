@@ -4,20 +4,35 @@ Registry of blood donors for Czech Red Cross in Frýdek-Místek.
 
 ## Development
 
-Python 3.13 and Microsoft SQL Server are required. Development, tests and production
-use the same database engine and one Alembic history in `migrations/`.
+With Docker Compose 2.22 or newer, run the following from the project root.
+Copy the example only if you do not already have a local `.env`.
 
-1. Install Docker Compose and Microsoft ODBC Driver 18 for SQL Server.
-1. Create and activate a Python 3.13 virtual environment.
-1. Install dependencies: `pip install -r requirements/dev.txt`.
-1. Copy `.env.example` to `.env`. These are local development credentials only.
-1. Start the database: `docker compose up -d --wait db`.
-1. Create the development database: `docker compose run --rm init-db`.
-1. Apply its schema: `flask db upgrade`.
-1. Initialize the medal and donation-center lists: `flask init-reference-data`.
-1. Create your account: `flask create-user <email> <password>`.
-1. Optionally populate a fresh database: `flask install-test-data`.
-1. Run the application: `flask run`.
+```bash
+test -f .env || cp .env.example .env
+docker compose up --build -d --wait
+```
+
+Open [the registry](http://127.0.0.1:8000). Compose starts SQL Server, creates
+the development database, applies migrations and initializes the reference lists
+before starting Flask. The development image uses the site icon as placeholder
+artwork. Python, ODBC and Flask run inside the container.
+
+Create your account once. Replace the example credentials with your own.
+
+```bash
+docker compose exec web flask create-user developer@example.com 'your-local-password'
+```
+
+Optionally run `docker compose exec web flask install-test-data` once on a fresh
+database. For live code updates run `docker compose up --build --watch` in the
+foreground. Rebuild after changing dependencies and restart the web service
+after adding migrations.
+
+To run Flask on the host instead, install Python 3.13 and Microsoft ODBC Driver
+18, then install `requirements/dev.txt` in a virtual environment. Run
+`docker compose up -d --wait db` and `docker compose run --rm init-db`, followed
+by `flask db upgrade`, `flask init-reference-data` and `flask run`. The host
+uses the localhost database URLs in `.env`. Compose connects to `db` internally.
 
 Database files live in the named Docker volume `mssql-data`. Stopping the container
 keeps them. **Do not run `docker compose down -v` unless you intend to delete local data.**
@@ -27,7 +42,8 @@ managed identity instead of these development passwords.
 
 ## Tests
 
-Start the local database as above, then load the test URL from `.env` and run:
+Run `docker compose exec web python -m pytest -q tests/` in the running stack.
+For host tests, start the local database, load the test URL from `.env` and run:
 
 ```bash
 set -a

@@ -26,5 +26,39 @@ services:
       SQLCMDPASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
     entrypoint: ['/opt/mssql-tools18/bin/sqlcmd']
     command: ['-S', 'db', '-U', 'sa', '-C', '-b', '-Q', "IF DB_ID('donors') IS NULL CREATE DATABASE donors COLLATE Czech_100_CI_AS_SC_UTF8; ALTER DATABASE donors SET ALLOW_SNAPSHOT_ISOLATION ON;"]
+  web:
+    build:
+      context: .
+      target: development
+    depends_on:
+      init-db:
+        condition: service_completed_successfully
+    environment:
+      FLASK_DEBUG: ${FLASK_DEBUG:-true}
+      SECRET_KEY: ${SECRET_KEY}
+      SMTP_SERVER: ${SMTP_SERVER}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_LOGIN: ${SMTP_LOGIN}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      EMAIL_SENDER: ${EMAIL_SENDER}
+      DATABASE_URL: "mssql+pyodbc://sa:${MSSQL_SA_PASSWORD}@db:1433/donors?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
+      DONORS_TEST_SERVER_URL: "mssql+pyodbc://sa:${MSSQL_SA_PASSWORD}@db:1433/master?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes"
+    ports:
+      - '127.0.0.1:8000:8000'
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - ./app.py:/app/app.py:ro,z
+      - ./migrations:/app/migrations:ro,z
+      - ./tests:/app/tests:ro,z
+      - ./tools:/app/tools:ro,z
+    develop:
+      watch:
+        - action: sync
+          path: ./registry
+          target: /app/registry
 volumes:
   mssql-data:
