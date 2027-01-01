@@ -1,13 +1,16 @@
+from datetime import datetime
 from random import randint
 
 import pytest
 from flask import url_for
 
 from registry.donor.models import (
+    Batch,
     DonationCenter,
     DonorsOverride,
     DonorsOverview,
     IgnoredDonors,
+    Record,
 )
 from registry.extensions import db
 
@@ -16,6 +19,58 @@ from .helpers import login
 
 
 class TestDonorsOverview:
+    @pytest.mark.parametrize(
+        "imports, expected_count, expected_address",
+        [
+            pytest.param([(2, 8), (1, 12)], 8, "Street 1", id="newer-lower-count"),
+            pytest.param([(2, 12), (2, 8)], 12, "Street 1", id="same-time"),
+            pytest.param([(2, 8), (2, 8)], 8, "Street 2", id="same-time-and-count"),
+        ],
+    )
+    def test_latest_records_and_refresh_scope(
+        self, imports, expected_count, expected_address
+    ):
+        rc = "9001010001"
+        fm = DonationCenter.query.filter_by(slug="fm").one()
+        mp = DonationCenter.query.filter_by(slug="mp").one()
+        records = [(fm, day, count) for day, count in imports]
+        records.extend([(mp, 1, 4), (None, 1, 3)])
+        for index, (center, day, count) in enumerate(records, start=1):
+            db.session.add(
+                Record(
+                    batch=Batch(
+                        donation_center=center, imported_at=datetime(2026, 1, day)
+                    ),
+                    rodne_cislo=rc,
+                    first_name="Jan",
+                    last_name="Novák",
+                    address=f"Street {index}",
+                    city="Ostrava",
+                    postal_code="70030",
+                    kod_pojistovny="111",
+                    donation_count=count,
+                )
+            )
+            # Assign record IDs in import order for the final tie-breaker.
+            db.session.flush()
+        db.session.add(DonorsOverride(rodne_cislo=rc, city="Praha"))
+        db.session.commit()
+
+        DonorsOverview.refresh_overview(rc)
+        donor = db.session.get(DonorsOverview, rc)
+        assert donor.donation_count_fm == expected_count
+        assert donor.donation_count_mp == 4
+        assert donor.donation_count_manual == 3
+        assert donor.donation_count_total == expected_count + 7
+        assert donor.address == expected_address
+        assert donor.city == "Praha"
+
+        table = DonorsOverview.__table__
+        query = db.select(table).where(table.c.rodne_cislo == rc)
+        individual = db.session.execute(query).one()
+        DonorsOverview.refresh_overview()
+        assert db.session.execute(query).one() == individual
+
     @pytest.mark.parametrize("rodne_cislo", sample_of_rc(100))
     def test_refresh_overview(self, rodne_cislo, test_data_df):
         rodne_cislo = new_rc_if_ignored(rodne_cislo)
